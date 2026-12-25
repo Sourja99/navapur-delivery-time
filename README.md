@@ -22,7 +22,7 @@ python run.py                # writes submission.csv, about 6 minutes on 4 CPU c
 python run.py --hide 0.2     # the stricter check on hidden orders
 ```
 
-Or open `navapur.ipynb` in Google Colab, upload the two CSV files and choose **Run all**. The notebook holds the same code and also draws the charts below.
+Or [open `navapur.ipynb` in Google Colab](https://colab.research.google.com/github/Sourja99/navapur-delivery-time/blob/main/navapur.ipynb), upload the two CSV files and choose **Run all**. The notebook holds the same code and also draws the charts below.
 
 All random seeds are fixed. Different processors or library versions can change the last decimals. We used Python 3.13, numpy 2.5.5, pandas 3.1.2, scikit-learn 1.10.0, lightgbm 4.7.0, torch 2.16.0 and numba 0.68.1.
 

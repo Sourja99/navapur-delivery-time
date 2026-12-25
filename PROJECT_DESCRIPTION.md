@@ -4,13 +4,13 @@
 
 Finding Navapur's hidden river, riders and rush hours
 
-**GitHub repository URL** (works once the repository exists)
+**GitHub repository URL**
 
 https://github.com/Sourja99/navapur-delivery-time
 
 **Google Colab notebook URL**
 
-Paste the link from Colab's Share button.
+https://colab.research.google.com/github/Sourja99/navapur-delivery-time/blob/main/navapur.ipynb
 
 **Documentation URL (optional)**
 
