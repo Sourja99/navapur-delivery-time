@@ -10,7 +10,7 @@ Our entry for the AI Confluence 2026 Hackathon: predict how many minutes a food 
 | 3 | a delivery-like model, individual riders, rider-day corrections | 4.77 |
 | 4 (this repository) | rider shifts, look-alike riders followed from order to order | **4.40** |
 
-As a stricter check we hid the answers of 15,573 random training orders from **every** step, including the river and the rider search. The score on them was **4.39**, measured just before the last change, which averages eight rider splits instead of four.
+As a stricter check we hid the answers of 15,573 random training orders from **every** step, including the river and the rider search. The score on them was **4.37**.
 
 ## Reproduce our predictions
 

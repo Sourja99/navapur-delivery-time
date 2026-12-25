@@ -27,7 +27,7 @@ We predict delivery time the way a delivery happens: pickup minutes, plus route 
 
 Rider names are missing, so we recover them. Ratings separate most riders. The rest are followed from order to order with a beam search that uses distance, waiting time, shift hours and known training times. A LightGBM model then corrects what is left, mainly using the rider's day. The final prediction averages eight believable rider splits.
 
-Local 5-fold RMSE is 4.40 minutes, against about 17.9 for the starter notebook. On 15,573 training orders hidden from every step, it is 4.39 (measured just before the final small change).
+Local 5-fold RMSE is 4.40 minutes, against about 17.9 for the starter notebook. On 15,573 training orders hidden from every step, it is 4.37.
 
 DISCOVERIES
 
