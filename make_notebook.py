@@ -1,19 +1,20 @@
 """Build navapur.ipynb from the files in navapur/, so the notebook and the repository never differ."""
 import nbformat as nbf
 
-STEPS = ["__init__", "data", "river", "riders", "timemodel", "corrections", "pipeline", "charts"]
+STEPS = ["__init__", "data", "river", "riders", "shifts", "timemodel", "tracking", "corrections", "pipeline", "charts"]
 CHARTS = {
     "river": "### A river with three bridges\nThe slowest routes for their length all cross one line. Nothing in the files mentions a river.",
     "rush_hours": "### Sudden kitchen rush hours\nKitchen time jumps at exact times. Traffic, by contrast, changes smoothly.",
     "rating_waves": "### Ratings reveal riders\nEvery rider's rating follows the same wave but starts at a different point, which tells riders apart.",
-    "early_riders": "### Orders that seem to be marked delivered early\nMost riders have one peak around zero. A few have many trips that end far too soon.",
-    "first_orders": "### Food waiting for the rider\nThe first order after a long break runs late, most of all when the kitchen is quick.",
+    "early_riders": "### Erratic riders\nMost riders have one peak around zero. A few have many trips that end far too soon or far too late.",
+    "shift_starts": "### Shifts\nRiders start at a few usual times, and are quicker in the first six hours or so.",
+    "shift_shape": "### Orders over a shift\nThis shape is how we recognise when a shift starts.",
 }
 md, code = nbf.v4.new_markdown_cell, nbf.v4.new_code_cell
 cells = [md("# Navapur food delivery time\nUpload `train.csv` and `test.csv` next to this notebook, then choose **Run all**. It writes `submission.csv`. "
             "No GPU is needed.\n\nThe first cells save our code as small files, one per step. Then we run all steps and show the evidence for our discoveries."),
          code("import importlib.util, os, subprocess, sys\n"
-              "need = [p for p in ('lightgbm', 'numba', 'torch', 'joblib') if importlib.util.find_spec(p) is None]\n"
+              "need = [p for p in ('lightgbm', 'numba', 'torch') if importlib.util.find_spec(p) is None]\n"
               "if need: subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', *need])\n"
               "os.makedirs('navapur', exist_ok=True)")]
 for name in STEPS:

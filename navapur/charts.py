@@ -34,7 +34,7 @@ def river_map(r):
 
 def rush_hours(r):
     d = r["df"].iloc[:r["n"]]
-    kitchen = pd.Series(r["first"]["pattern"][:r["n"], 1]).groupby(np.floor(d["hour"].values * 2) / 2).mean()
+    kitchen = pd.Series(r["features"][0]["kitchen_part"].values[:r["n"]]).groupby(np.floor(d["hour"].values * 2) / 2).mean()
     fig, ax = plt.subplots(figsize=(8, 3.6))
     ax.stairs(kitchen.values, np.arange(0, 24.5, .5), color=BLUE, lw=2, baseline=None)
     ax.set(title="Kitchens slow down at exact times: 12:00 to 14:30 and 19:00 to 22:00", xlabel="hour the order was placed",
@@ -43,7 +43,7 @@ def rush_hours(r):
 
 
 def rating_waves(r):
-    d = r["df"][r["df"]["partner"] == "C"].assign(rider=r["riders"]["pattern"])
+    d = r["df"][r["df"]["partner"] == "C"].assign(rider=r["riders"][5][0])
     waves = d.groupby(["week", "rider"])["rider_rating"].first().unstack()
     fig, ax = plt.subplots(figsize=(8, 3.6))
     ax.plot(waves.index, waves - waves.mean(), color=BLUE, lw=2, alpha=.6)
@@ -54,44 +54,46 @@ def rating_waves(r):
 
 def early_riders(r):
     n = r["n"]
-    ratio = pd.DataFrame({"rider": r["riders"]["pattern"][:n].values, "travel": r["first"]["pattern"][:n, 2],
-                          "miss": r["y"][:n] - r["first"]["pattern"][:n, 0]})
-    size = ratio.groupby("rider")["miss"].agg(["std", "size"])
-    odd = size[(size["size"] > 350) & (size["std"] > 8)].index
-    ratio = ratio[ratio["travel"] > 12]
+    ride = r["features"][0]["travel_part"].values[:n]
+    ratio = pd.DataFrame({"rider": r["riders"][5][0].values[:n], "ride": ride, "miss": r["y"][:n] - r["first"][:n]})
+    spread = pd.Series(r["features"][0]["rider_spread"].values[:n]).groupby(ratio["rider"]).median()
+    odd = spread[(spread > 8.5) & (ratio["rider"].value_counts() > 350)].index
+    ratio = ratio[ratio["ride"] > 12]
     fig, ax = plt.subplots(figsize=(8, 3.6))
     bins = np.arange(-1.2, 1.81, .1)
     for rows, colour, label in ((~ratio["rider"].isin(odd), BLUE, "most riders"),
-                                (ratio["rider"].isin(odd), ORANGE, f"{len(odd)} unusual rider profiles")):
-        share = np.histogram(ratio["miss"][rows] / ratio["travel"][rows], bins)[0] / rows.sum() * 100
+                                (ratio["rider"].isin(odd), ORANGE, f"the {len(odd)} most erratic riders")):
+        share = np.histogram(ratio["miss"][rows] / ratio["ride"][rows], bins)[0] / rows.sum() * 100
         ax.stairs(share, bins, color=colour, lw=2, label=label)
-    ax.set(title="A few riders have two kinds of trip: marked delivered early, or not",
+    ax.set(title="A few riders have two kinds of trip: far too quick or far too slow",
            xlabel="minutes later than expected, divided by expected travel minutes", ylabel="% of orders")
     ax.legend()
     return fig
 
 
-def first_orders(r):
-    n = r["n"]
-    d = r["df"].assign(rider=r["riders"]["pattern"]).sort_values(["rider", "minute"])
-    d["idle"] = d.groupby("rider")["minute"].diff()
-    d = d.sort_index().iloc[:n].assign(miss=r["y"][:n] - r["first"]["pattern"][:n, 0], kitchen_part=r["first"]["pattern"][:n, 1])
-    d = d[d["rider"].map(d.groupby("rider")["miss"].std()) < 7]
-    edges, names = [0, 8, 10, 15, 20, 90], ["under 8", "8 to 10", "10 to 15", "15 to 20", "over 20"]
+def shift_starts(r):
+    f, rider = r["features"][0], r["riders"][5][0].values
+    test = np.arange(r["n"], len(f))                                         # one consistent answer per rider
+    start = ((r["df"]["hour"].values - f["into_fast"].values) % 24)[test]
+    start = pd.Series(start).groupby(rider[test]).median()
     fig, ax = plt.subplots(figsize=(8, 3.6))
-    for shift, rows, colour, label in ((-.19, d["idle"] > 1200, ORANGE, "first order after 20+ hours off"),
-                                       (.19, d["idle"].between(20, 120), BLUE, "20 to 120 minutes after the last order")):
-        mean = d[rows].groupby(pd.cut(d["kitchen_part"], edges))["miss"].mean()
-        ax.bar(np.arange(5) + shift, mean, .34, color=colour, label=label)
-    ax.axhline(0, color="#c2c2c2", lw=1)
-    ax.set(title="After a day off, quick kitchens end up waiting for the rider", xlabel="expected kitchen minutes",
-           ylabel="minutes later than expected", xticks=range(5), xticklabels=names)
+    ax.hist(start, np.arange(0, 24.01, .5), color=BLUE, edgecolor="white", lw=1)
+    ax.set(title="Riders start their shifts at a few usual times", xlabel="estimated start of the shift (hour of the day)",
+           ylabel="number of riders", xlim=(0, 24), xticks=range(0, 25, 2))
     ax.grid(axis="x", visible=False)
-    ax.legend()
     return fig
 
 
-ALL = dict(river=river_map, rush_hours=rush_hours, rating_waves=rating_waves, early_riders=early_riders, first_orders=first_orders)
+def shift_shape(r):
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    ax.stairs(r["shape"], np.arange(0, 24.01, .25), color=BLUE, lw=2, baseline=None)
+    ax.set(title="Riders take most orders in the first hours of their shift", xlabel="hours since the shift started",
+           ylabel="orders, 1 = average", xlim=(0, 24), ylim=(0, None), xticks=range(0, 25, 2))
+    return fig
+
+
+ALL = dict(river=river_map, rush_hours=rush_hours, rating_waves=rating_waves, early_riders=early_riders,
+           shift_starts=shift_starts, shift_shape=shift_shape)
 
 
 def save_all(result, folder="charts"):

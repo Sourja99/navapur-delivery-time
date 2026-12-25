@@ -1,4 +1,4 @@
-"""Step 5. LightGBM learns what the delivery-like model still gets wrong.
+"""Step 7. LightGBM learns what the delivery-like model still gets wrong.
 
 Most of the new information is about the rider's day: where the rider was before this order, how long
 they had been waiting, and how soon the next order came.
@@ -9,16 +9,17 @@ import pandas as pd
 
 from .data import codes
 from .river import route_km
+from .shifts import noise
 
 SETTINGS = dict(objective="l2", learning_rate=.03, num_leaves=31, min_child_samples=80, feature_fraction=.5,
-                bagging_fraction=.8, bagging_freq=1, lambda_l2=10, verbose=-1, num_threads=2, deterministic=True,
+                bagging_fraction=.8, bagging_freq=1, lambda_l2=10, verbose=-1, num_threads=1, deterministic=True,
                 force_row_wise=True)
 ROUNDS = 500
 
 
 def rider_day_features(df, riders, stage, shape):
-    """`stage` holds the first model's minutes, kitchen part, travel part, fast window chance and its start."""
-    f = pd.DataFrame(stage, columns=["minutes", "kitchen_part", "travel_part", "fast", "fast_start"])
+    """`stage` holds the first model's minutes, pickup part, travel part, and what we know about the shift."""
+    f = pd.DataFrame(stage, columns=["minutes", "kitchen_part", "travel_part", "fast", "fast_start", "first_of_shift"])
     s = df[["minute", "day", "restaurant_x", "restaurant_y", "drop_x", "drop_y", "restaurant_id"]].assign(
         rider=riders.values, minutes=f["minutes"]).sort_values(["rider", "minute"], kind="stable")
     g = s.groupby("rider")
@@ -53,7 +54,8 @@ def rider_day_features(df, riders, stage, shape):
     columns = ["hour", "weekday", "day", "route_km", "straight_km", "detour_km", "crosses_river", "restaurant_x", "restaurant_y",
                "drop_x", "drop_y", "items_count", "order_value", "restaurant_rating", "rider_rating", "rider_age",
                "kitchen_last_5", "kitchen_last_10", "kitchen_last_20", "kitchen_next_10", "building_last_10", "building_last_20",
-               "restaurant_orders", "drop_orders", "cuisines_here"]
+               "restaurant_orders", "drop_orders", "cuisines_here", "cash", "city_last_20", "city_last_40", "city_last_90",
+               "city_next_20", "city_next_40", "city_next_90"]
     f = f.join(df[columns])
     for c in ("cuisine", "vehicle", "partner"):
         f[c] = codes(df[c])
@@ -83,8 +85,42 @@ def add_past_misses(f, df, riders, y, rows):
     return f
 
 
-def correct(f, df, riders, y, fit_rows, predict_rows, seeds=(1, 2, 3)):
-    x = add_past_misses(f, df, riders, y, fit_rows)
-    target = y[fit_rows] - f["minutes"].values[fit_rows]
-    models = [lgb.train(dict(SETTINGS, seed=s), lgb.Dataset(x.iloc[fit_rows], target), ROUNDS) for s in seeds]
-    return f["minutes"].values[predict_rows] + np.mean([m.predict(x.iloc[predict_rows]) for m in models], axis=0), models[0]
+def add_comparison(x, everyone):
+    """Compare this rider split with the other splits. Where they disagree, the rider is uncertain."""
+    column = lambda c: np.stack([o[c].values for o in everyone], 1)
+    minutes, x = column("minutes"), x.copy()
+    x["others_minutes"] = minutes.mean(1) - x["minutes"]
+    x["others_spread"] = minutes.std(1)
+    x["others_travel"] = column("travel_part").mean(1) - x["travel_part"]
+    x["others_first"] = column("first_of_shift").mean(1)
+    return x
+
+
+def correct(x, y, fit_rows, predict_rows, seed=1):
+    """Learn the misses of the first model. Orders that are naturally less exact count less."""
+    spread = np.maximum(x["rider_spread"].values / 4.2, 1)
+    weight = 1 / (np.sqrt(noise(x["kitchen_part"].values, x["travel_part"].values)) * spread)
+    weight = weight[fit_rows] / weight[fit_rows].mean()
+    target = y[fit_rows] - x["minutes"].values[fit_rows]
+    model = lgb.train(dict(SETTINGS, seed=seed), lgb.Dataset(x.iloc[fit_rows], target, weight=weight), ROUNDS)
+    return x["minutes"].values[predict_rows] + model.predict(x.iloc[predict_rows]), model
+
+
+def steady_erratic(final, y, kitchen, travel, riders, fit_rows, rest):
+    """About nine riders jump at random between very quick and very slow deliveries.
+
+    For them the detailed model reads meaning into luck. A plain rule (pickup + 4.5 + 1.05 x travel) is steadier,
+    so we mix it in. The share of the rule, at most 70%, is chosen for each rider on the fitting rows only.
+    """
+    riders = np.asarray(riders)
+    rule, out = kitchen + 4.5 + 1.05 * travel, final[rest].copy()
+    for rider, k in pd.Series(fit_rows).groupby(riders[fit_rows]).indices.items():
+        i = fit_rows[k]
+        miss = y[i] - final[i]
+        if len(i) < 200 or np.sqrt(np.mean(miss ** 2)) < 6:
+            continue
+        change = rule[i] - final[i]
+        share = np.clip((change * miss).sum() / (change ** 2).sum(), 0, .7)
+        mine = riders[rest] == rider
+        out[mine] += share * (rule[rest][mine] - final[rest][mine])
+    return out

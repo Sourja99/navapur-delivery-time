@@ -7,9 +7,10 @@ Our entry for the AI Confluence 2026 Hackathon: predict how many minutes a food 
 | Starter notebook | given by the organisers | about 17.9 |
 | 1 | cleaned data and a tree model | 6.70 |
 | 2 | the hidden river | 5.70 |
-| 3 (this repository) | a delivery-like model, individual riders, rider-day corrections | **4.77** |
+| 3 | a delivery-like model, individual riders, rider-day corrections | 4.77 |
+| 4 (this repository) | rider shifts, look-alike riders followed from order to order | **4.40** |
 
-As a stricter check we hid the answers of 15,573 random training orders from **every** step, including the river and the rider search. The score on them was **4.79**.
+As a stricter check we hid the answers of 15,573 random training orders from **every** step, including the river and the rider search. The score on them was **4.39**, measured just before the last change, which averages eight rider splits instead of four.
 
 ## Reproduce our predictions
 
@@ -18,11 +19,11 @@ As a stricter check we hid the answers of 15,573 random training orders from **e
 
 ```
 pip install -r requirements.txt
-python run.py                # writes submission.csv, about 6 minutes on 4 CPU cores, no GPU
+python run.py                # writes submission.csv, about 30 minutes on 4 CPU cores, no GPU
 python run.py --hide 0.2     # the stricter check on hidden orders
 ```
 
-Or [open `navapur.ipynb` in Google Colab](https://colab.research.google.com/github/Sourja99/navapur-delivery-time/blob/main/navapur.ipynb), upload the two CSV files and choose **Run all**. The notebook holds the same code and also draws the charts below.
+Or open `navapur.ipynb` in Google Colab, upload the two CSV files and choose **Run all**. The notebook holds the same code and also draws the charts below.
 
 All random seeds are fixed. Different processors or library versions can change the last decimals. We used Python 3.13, numpy 2.5.5, pandas 3.1.2, scikit-learn 1.10.0, lightgbm 4.7.0, torch 2.16.0 and numba 0.68.1.
 
@@ -30,14 +31,16 @@ All random seeds are fixed. Different processors or library versions can change 
 
 | Step | File | Idea |
 |---|---|---|
-| 1 | `navapur/data.py` | Fix the three partners' time formats, group jittery GPS points into real places, count how busy each kitchen is |
+| 1 | `navapur/data.py` | Fix the three partners' time formats, group jittery GPS points into real places, count how busy each kitchen and the city are |
 | 2 | `navapur/river.py` | Find the river and bridges from the delays, then measure routes that must use a bridge |
-| 3 | `navapur/riders.py` | Work out which rider took each order, using only the inputs |
-| 4 | `navapur/timemodel.py` | Kitchen minutes + route km x minutes per km + small additions, with learned multipliers for every kitchen, rider, day and hour |
-| 5 | `navapur/corrections.py` | LightGBM predicts what step 4 still gets wrong, mostly from the rider's day |
-| | `navapur/pipeline.py` | Runs the steps and averages the two versions of the rider list |
+| 3 | `navapur/riders.py` | Count the riders and find each rider's weekly ratings, using only the inputs |
+| 4 | `navapur/timemodel.py` | Pickup minutes + route km x minutes per km + small additions, with learned multipliers for every kitchen, rider, day and hour. Pickup waits for the food or the rider, whichever is later |
+| 5 | `navapur/shifts.py` | Estimate when each rider's shift starts |
+| 6 | `navapur/tracking.py` | Follow look-alike riders from order to order to see who carried what |
+| 7 | `navapur/corrections.py` | LightGBM predicts what step 4 still gets wrong, mostly from the rider's day. A plain rule steadies the most erratic riders |
+| | `navapur/pipeline.py` | Runs the steps. Steps 4 to 6 repeat three times, because better riders give a better model and the other way round. The final answer averages eight believable rider splits |
 
-Step 5 only learns from step 4 predictions made by a model that had not seen that order's answer.
+To keep the local score honest, everything in steps 4 to 7 that uses an order's answer runs separately for each fold, without that fold's answers. Four things are shared by all folds: the river, the spread of orders over a shift, the way the city picks a rider, and our settings. The hidden-order check covers the first three, because it hides the answers from them too.
 
 ## What we discovered
 
@@ -55,29 +58,34 @@ Step 5 only learns from step 4 predictions made by a model that had not seen tha
 
 ![Rating waves](charts/rating_waves.png)
 
-**5. A few riders seem to mark orders delivered early.** At least eight riders have two clear kinds of trip. On roughly two out of three trips the recorded time hardly depends on distance. We found no input that tells which trips these are, so part of this error looks impossible to remove. Unusual riders like these take 9% of orders but cause about 34% of our squared error.
+**5. Shifts.** Riders start at a few usual times, such as 6:40, 8:40, 10:45, 15:40 and 17:40, and take most orders in the hours after that. They are about 14% quicker during roughly the first six hours.
+
+![Shift starts](charts/shift_starts.png)
+
+![Orders over a shift](charts/shift_shape.png)
+
+**6. The food sometimes waits for the rider.** On the first order of a shift, pickup takes at least about 15 minutes, however quick the kitchen is.
+
+**7. Orders mostly go to the nearest rider who is free and on shift.** A rider starts the shift near home and then waits where the last customer lives. This lets us follow riders who look identical in the files.
+
+**8. About nine riders are erratic.** On about 70% of their longer trips the ride takes roughly half the expected time, and on the rest about twice as long. We found no input that tells which trips these are, so part of this error looks impossible to remove. The eleven hardest riders carry 8% of orders but cause about 39% of our squared error.
 
 ![Early riders](charts/early_riders.png)
 
-**6. Riders have a quick five hours.** Each rider travels about 17% faster in a five-hour window that starts about 1 hour 45 minutes into their busy shift.
-
-**7. The food sometimes waits for the rider.** A rider's first order after a long break is about 3 minutes later than expected, and 4.5 minutes later when the kitchen is quick. Riders who must come from far away show the same pattern.
-
-![First orders](charts/first_orders.png)
-
-**8. Three evening hubs.** Orders from three clusters of restaurants take about 6 extra minutes between 18:00 and 22:00.
+**9. Small delays add up.** Cash on delivery adds about a minute, crossing a bridge adds about a minute, and orders from three clusters of restaurants take about 6 extra minutes between 18:00 and 22:00.
 
 ## What did not help
 
-- Separating similar riders with their training delivery times as well as their movements.
-- Guessing which trips will be marked early.
-- Deeper or shallower trees in step 5, and a slower learning rate.
+- Guessing which trips of an erratic rider will be quick.
+- Separate kitchen multipliers for every hour of the day, or separate traffic for every three hours of every day.
+- Deeper or shallower trees in step 7, and a slower learning rate.
 
 ## Limits
 
-- "Marked early" and "waits for the rider" are our explanations of the patterns. The files do not confirm them.
-- The river's starting guess and the three hub locations were read off maps of training errors, then checked by cross-validation.
-- We tuned the method on the same five folds that we report. The hidden-order check is there to show the effect is small.
+- Shifts, "the food waits for the rider" and "the nearest free rider" are our explanations of the patterns. The files do not confirm them.
+- The river's starting guess, the three hub locations and the usual shift starts were read off charts of the training data, then checked by cross-validation.
+- For three groups of look-alike riders, order counts could not settle the number of riders. We set it by trying a few numbers and scoring training orders left out of the test (see `adjust` in `navapur/riders.py`).
+- We tuned the method on the same five folds that we report, and some of those settings were chosen with all training orders in view. So the hidden-order score may still be slightly better than the real one.
 
 ## Rules
 

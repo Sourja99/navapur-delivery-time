@@ -50,7 +50,7 @@ def load(train_path, test_path):
     df["vehicle"] = df["rider_vehicle"].str.lower().map(VEHICLES)
 
     # GPS points jitter by a few metres. Grouping close points recovers the real places.
-    for place, radius in (("restaurant", 25), ("drop", 12)):
+    for place, radius in (("restaurant", 25), ("drop", 30)):
         metres = np.c_[df[f"{place}_lat"] * KM_PER_LAT * 1000, df[f"{place}_lon"] * KM_PER_LON * 1000]
         df[f"{place}_id"] = DBSCAN(eps=radius, min_samples=1).fit(metres).labels_
         middle = df.groupby(f"{place}_id")
@@ -70,4 +70,11 @@ def load(train_path, test_path):
     for minutes in (10, 20):
         df[f"building_last_{minutes}"] = orders_between(df, "restaurant_id", 0, minutes)
     df["kitchen_next_10"] = orders_between(df, "building_kitchen", -10, 0)
+    # How busy the whole city is, and whether the customer pays in cash at the door.
+    times = np.sort(df["minute"].values)
+    place = np.searchsorted(times, df["minute"].values)
+    for minutes in (20, 40, 90):
+        df[f"city_next_{minutes}"] = np.searchsorted(times, df["minute"].values + minutes) - place
+        df[f"city_last_{minutes}"] = place - np.searchsorted(times, df["minute"].values - minutes)
+    df["cash"] = df["payment_method"].str.upper().isin(["CASH", "COD", "CASH_ON_DELIVERY"]).astype(float)
     return df, len(train)
